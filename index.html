@@ -17,4 +17,161 @@
   p { margin: 6px 0 12px; color: #485873 }
   canvas { display: block; width: 100%; height: clamp(285px, 58vw, 390px); touch-action: none; cursor: grab; background: #f8faff; border-radius: 12px }
   canvas:active { cursor: grabbing }
-  .legend { display: flex; flex-wrap: wrap; gap: 8px
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 12px 0; font-weight: 650; font-size: 14px }
+  .curve { color: #17243c } .tangent { color: #b33a13 } .normal { color: #1755c4 }
+  .controls { display: flex; gap: 10px; align-items: center }
+  input { width: 100%; min-width: 0; accent-color: #1755c4 }
+  button { border: 1px solid #bdcbe0; background: #fff; border-radius: 8px; color: #17243c; padding: 8px 12px; font-size: 14px; white-space: nowrap; cursor: pointer; transition: background 0.15s }
+  button:hover { background: #f1f5fb }
+  output { display: block; margin-top: 10px; color: #485873; font-size: 14px; font-variant-numeric: tabular-nums }
+  .note { margin-top: 14px; padding-top: 12px; border-top: 1px solid #e6edf7; font-size: 13px; color: #5c6d88 }
+</style>
+</head>
+<body>
+<main>
+  <h1>接線と法線を動かす</h1>
+  <p>黒い点 P を左右にドラッグ。下のスライダーでも動かせるよ。</p>
+  <canvas id="graph" role="img" aria-label="三次曲線と、点 P での接線・法線"></canvas>
+  <div class="legend">
+    <span class="curve">━ 曲線 y = −x³ + x</span>
+    <span class="tangent">━ 接線</span>
+    <span class="normal">━ 法線</span>
+    <span class="normal">○ 法線との他の共有点</span>
+  </div>
+  <div class="controls">
+    <input id="position" type="range" min="-1.6" max="1.6" step="any" value="0" aria-label="点 P の x 座標">
+    <button id="origin" type="button">原点</button>
+    <button id="flat" type="button">接線を水平に</button>
+  </div>
+  <output id="info" for="position"></output>
+  <p class="note">接線の傾きが 0 になる x = ±1/√3（約 ±0.58）付近では、法線が垂直になり曲線との共有点は 1 個だけになります。</p>
+</main>
+<script>
+  const graph = document.querySelector('#graph');
+  const pen = graph.getContext('2d');
+  const slider = document.querySelector('#position');
+  const info = document.querySelector('#info');
+  const curve = x => x - x ** 3;
+  const format = n => String(Number(n.toFixed(2)));
+  let a = 0;
+  let centerX = 0;
+  let scale = 1;
+  let dragId = null;
+
+  function draw() {
+    const w = graph.clientWidth;
+    const h = graph.clientHeight;
+    if (!w || !h) return;
+    const dpr = window.devicePixelRatio || 1;
+    graph.width = Math.round(w * dpr);
+    graph.height = Math.round(h * dpr);
+    pen.setTransform(dpr, 0, 0, dpr, 0, 0);
+    centerX = w / 2;
+    scale = Math.min((w - 24) / 4.3, (h - 22) / 5.2);
+    const X = x => centerX + x * scale;
+    const Y = y => h / 2 - y * scale;
+    const edge = centerX / scale;
+    const yEdge = h / (2 * scale);
+
+    function line(x1, y1, x2, y2, color, width) {
+      pen.beginPath();
+      pen.moveTo(X(x1), Y(y1));
+      pen.lineTo(X(x2), Y(y2));
+      pen.strokeStyle = color;
+      pen.lineWidth = width;
+      pen.stroke();
+    }
+
+    function dot(x, y, radius, color, hollow = false) {
+      pen.beginPath();
+      pen.arc(X(x), Y(y), radius, 0, 2 * Math.PI);
+      pen.fillStyle = hollow ? '#fff' : color;
+      pen.fill();
+      pen.strokeStyle = hollow ? color : '#fff';
+      pen.lineWidth = 2;
+      pen.stroke();
+    }
+
+    for (let i = -Math.ceil(edge); i <= edge; i++) {
+      line(i, -yEdge, i, yEdge, '#e0e7f3', 1);
+    }
+    for (let i = -Math.ceil(yEdge); i <= yEdge; i++) {
+      line(-edge, i, edge, i, '#e0e7f3', 1);
+    }
+    line(-edge, 0, edge, 0, '#9aaac2', 1.25);
+    line(0, -yEdge, 0, yEdge, '#9aaac2', 1.25);
+    pen.font = '12px system-ui';
+    pen.fillStyle = '#536581';
+    for (const tick of [-2, -1, 1, 2]) {
+      pen.fillText(String(tick), X(tick) - 5, Y(0) + 16);
+      if (Math.abs(tick) < yEdge - 0.2) {
+        pen.fillText(String(tick), X(0) + 7, Y(tick) + 4);
+      }
+    }
+    pen.fillText('x', w - 15, Y(0) - 7);
+    pen.fillText('y', X(0) + 8, 16);
+
+    const y = curve(a);
+    const m = 1 - 3 * a * a;
+    const vertical = Math.abs(m) < 1e-10;
+    const span = 2 * Math.hypot(edge, yEdge);
+    line(a - span, y - span * m, a + span, y + span * m, '#c6471c', 2.5);
+    line(a - span * m, y + span, a + span * m, y - span, '#2062dc', 2.5);
+
+    pen.beginPath();
+    for (let px = 0; px <= w; px++) {
+      const py = Y(curve((px - centerX) / scale));
+      if (px === 0) pen.moveTo(px, py);
+      else pen.lineTo(px, py);
+    }
+    pen.strokeStyle = '#17243c';
+    pen.lineWidth = 3;
+    pen.stroke();
+
+    const discriminant = vertical ? -1 : 4 - 3 * a * a + 4 / m;
+    let intersections = 1;
+    if (discriminant >= 0) {
+      const root = Math.sqrt(discriminant);
+      const others = root === 0 ? [-a / 2] : [(-a - root) / 2, (-a + root) / 2];
+      intersections += others.length;
+      for (const x of others) dot(x, curve(x), 5, '#2062dc', true);
+    }
+    dot(a, y, 6.5, '#17243c');
+    pen.font = 'bold 14px system-ui';
+    pen.fillStyle = '#17243c';
+    pen.fillText('P', X(a) + 9, Y(y) - 10);
+    info.textContent = 'P の x = ' + format(a) +
+      '　｜　接線の傾き ' + format(m) +
+      '　｜　法線の傾き ' + (vertical ? '垂直' : format(-1 / m)) +
+      '　｜　法線との共有点 ' + intersections + ' 個（画面外も含む）';
+  }
+
+  function moveTo(x) {
+    a = Math.max(-1.6, Math.min(1.6, x));
+    slider.value = a;
+    draw();
+  }
+
+  function moveFromPointer(event) {
+    moveTo((event.clientX - graph.getBoundingClientRect().left - centerX) / scale);
+  }
+
+  graph.addEventListener('pointerdown', event => {
+    dragId = event.pointerId;
+    graph.setPointerCapture(dragId);
+    moveFromPointer(event);
+  });
+  graph.addEventListener('pointermove', event => {
+    if (event.pointerId === dragId) moveFromPointer(event);
+  });
+  graph.addEventListener('lostpointercapture', () => { dragId = null; });
+  slider.addEventListener('input', () => moveTo(Number(slider.value)));
+  document.querySelector('#origin').addEventListener('click', () => moveTo(0));
+  document.querySelector('#flat').addEventListener('click', () => {
+    moveTo((a < 0 ? -1 : 1) / Math.sqrt(3));
+  });
+  new ResizeObserver(draw).observe(graph);
+  draw();
+</script>
+</body>
+</html>
